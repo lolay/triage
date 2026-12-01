@@ -9,7 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - Go toolchain pin (`.go-version`) bumped from 1.27.2 to 1.27.4, which fixes
-  GO-2026-6859 (an `net/http` crash in the standard library that `make vuln`
+  GO-2026-6859 (a `net/http` crash in the standard library that `make vuln`
   now reports). The `go.mod` floor stays at 1.26. `make doctor` now recommends
   1.27.4.
 
