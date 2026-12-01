@@ -10,9 +10,8 @@ Humans start with [`README.md`](./README.md) and
 A Go CLI that reads `triage.yaml` and reports missing tools, versions, env
 vars, files, and auth probes as a grouped board. Product spec:
 [`specs/product.md`](./specs/product.md); config reference:
-[`specs/config.md`](./specs/config.md). It lives as a child of
-[`lolay/triage-workspace`](https://github.com/lolay/triage-workspace); the
-GitHub Action wrapper is [`lolay/triage-action`](https://github.com/lolay/triage-action).
+[`specs/config.md`](./specs/config.md). The GitHub Action wrapper is
+[`lolay/triage-action`](https://github.com/lolay/triage-action).
 
 ## Build commands
 
@@ -66,9 +65,3 @@ smallest change that gets `make pre-commit` green, regenerate files with
 Makefile targets (`go mod tidy`, `make aw-compile`) rather than by hand, and
 explain in a comment instead of forcing a fix when the update needs a design
 decision.
-
-## Workspace parent
-
-When working across repos, read the workspace
-[`AGENTS.md`](https://github.com/lolay/triage-workspace/blob/main/AGENTS.md):
-commits belong in this repo's history, not the workspace wrapper.
