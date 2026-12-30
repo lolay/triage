@@ -2,6 +2,11 @@ name: Agent verdict apply
 
 # Reads a verdict marker from a newly-posted issue or PR comment and applies
 # the proposed state label, gated by:
+#   (0) the comment's author must be trusted
+#       (.github/scripts/verdict-author-gate.sh): a user with write access to
+#       the repo, or the Copilot coding agent for its stop verdicts only
+#       (agent-done, originator-input, maintainer-decide). A marker from anyone
+#       else is dropped without a reply, so outsiders can't make the PAT post,
 #   (a) any `originator-*` or `maintainer-*` label currently present blocks
 #       any `agent-*` verdict (the override check — humans win unconditionally),
 #   (b) the proposed verdict must be in the per-state allowed-verdicts list
@@ -13,11 +18,17 @@ name: Agent verdict apply
 #       `<!-- agent-verdict: <label> -->` form was mangled by gh-aw's T6
 #       Markdown Safety transformations and silently dropped by the parser.)
 #
-# Triggered by issue_comment.created on both issues and PRs. Author-agnostic
-# by design: verdicts emitted by gh-aw phase orchestrators (via the
-# safe-outputs.add-comment channel), by Copilot coding-agent sessions (their
-# empty-diff fallback path inside agent-deep / agent-exec), and by human
-# moderators using the same marker syntax all flow through this workflow.
+# Triggered by issue_comment.created on both issues and PRs. Verdicts from
+# gh-aw phase orchestrators (via the safe-outputs.add-comment channel, posted as
+# the GH_AW_GITHUB_TOKEN owner), from Copilot coding-agent sessions (their
+# fallback path inside agent-deep / agent-exec), and from maintainers using the
+# same marker syntax all flow through this workflow.
+#
+# Two jobs, because anyone can comment on a public repo. `gate` runs for every
+# comment with a read-only GITHUB_TOKEN. `apply` holds the PAT and the
+# concurrency slot, and runs only for a trusted verdict. The label is applied
+# with a maintainer's PAT, so the next phase's gh-aw role check passes whoever
+# wrote the comment: gate (0) is the only check on the author.
 #
 # Uses GH_AW_AGENT_TOKEN (not GITHUB_TOKEN) so the resulting labeled event
 # fires downstream phase workflows. Same loop-prevention finding as
@@ -33,31 +44,22 @@ on:
   issue_comment:
     types: [created]
 
+# GITHUB_TOKEN only reads; every label and comment write uses the PAT in `apply`.
 permissions:
-  issues: write
-  pull-requests: write
   contents: read
 
-concurrency:
-  # Serialize verdicts on the same issue/PR; parallelize across different ones.
-  # cancel-in-progress: false — both runs must complete; cancellation could
-  # leave a verdict half-applied.
-  group: agent-verdict-apply-${{ github.repository }}-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
-  apply:
-    name: Apply verdict label
+  gate:
+    name: Check verdict author
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
-      COMMENT_BODY: ${{ github.event.comment.body }}
-      ISSUE_NUMBER: ${{ github.event.issue.number }}
-      REPO: ${{ github.repository }}
-      IS_PR: ${{ github.event.issue.pull_request != null }}
+    outputs:
+      trusted: ${{ steps.author.outputs.trusted }}
+      verdict: ${{ steps.parse.outputs.verdict }}
     steps:
       - name: Parse verdict marker
         id: parse
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
 
@@ -85,10 +87,47 @@ jobs:
           echo "found=true" >> "$GITHUB_OUTPUT"
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
 
-      - name: Apply verdict with state-machine and override check
+      # issue_comment runs on the default branch, so this checks out trusted
+      # code, never a PR head.
+      - name: Check out the author gate
+        if: steps.parse.outputs.found == 'true'
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check verdict author
+        id: author
         if: steps.parse.outputs.found == 'true'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           VERDICT: ${{ steps.parse.outputs.verdict }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_AUTHOR_TYPE: ${{ github.event.comment.user.type }}
+        run: .github/scripts/verdict-author-gate.sh
+
+  apply:
+    name: Apply verdict label
+    needs: gate
+    if: needs.gate.outputs.trusted == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      # Serialize verdicts on the same issue/PR; parallelize across different
+      # ones. cancel-in-progress: false — both runs must complete; cancellation
+      # could leave a verdict half-applied. Set on this job, not the workflow:
+      # a group keeps one pending entry and a newer one replaces it, so an
+      # outsider's comment must not be able to join.
+      group: agent-verdict-apply-${{ github.repository }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      REPO: ${{ github.repository }}
+      IS_PR: ${{ github.event.issue.pull_request != null }}
+      VERDICT: ${{ needs.gate.outputs.verdict }}
+    steps:
+      - name: Apply verdict with state-machine and override check
         run: |
           set -euo pipefail
 
@@ -136,6 +175,8 @@ jobs:
           # (b) State-machine allowed-verdicts per current state.
           # This case statement is the canonical encoding of the state machine —
           # anyone reading it can trace exactly which transitions are legal.
+          # An issue with no state label is outside the flow: only agent-triage
+          # admits it, so agent-plan isn't accepted there. Parking it is.
           if [[ "$target_type" == "pr" ]]; then
             case "$current_state" in
               "")  allowed="maintainer-pr-safe maintainer-pr-review" ;;
@@ -143,7 +184,8 @@ jobs:
             esac
           else
             case "$current_state" in
-              ""|"agent-triage")          allowed="agent-plan maintainer-only" ;;
+              "")                         allowed="maintainer-only" ;;
+              "agent-triage")             allowed="agent-plan maintainer-only" ;;
               "agent-plan")               allowed="agent-deep agent-exec agent-done originator-input maintainer-decide" ;;
               "agent-deep"|"agent-exec")  allowed="agent-done originator-input maintainer-decide" ;;
               *)                          allowed="" ;;

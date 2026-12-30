@@ -79,7 +79,7 @@ If the Copilot session, after attempting the plan, finds the diff is empty, it m
 - `agent-verdict: agent-done` — the work was already there and the plan missed it. (Mirrors plan's case (a). `agent-verdict-apply.yml` applies the label; `agent-issue-close.yml` then closes the issue.)
 - `agent-verdict: originator-input` — the issue under-specified what's needed and the plan was a reasonable guess that didn't pan out. (Mirrors plan's case (b). Issue stays open after the label is applied.)
 
-`agent-verdict-apply.yml` is author-agnostic — Copilot's comment emission flows through the same mechanism as gh-aw orchestrator verdicts. If a human applied `maintainer-only` mid-Copilot-session, the apply workflow suppresses the verdict and the human override stays.
+`agent-verdict-apply.yml` checks who wrote the comment. From Copilot's identity it accepts only these two and `maintainer-decide` (Step 3); any other verdict from Copilot, or any verdict from someone without write access, is ignored without a reply. If a human applied `maintainer-only` mid-Copilot-session, the apply workflow suppresses the verdict and the human override stays.
 
 The plan phase should catch most empty-diff scenarios; this is the last-line defence. Copilot must NOT call `gh issue edit --add-label` directly — the verdict-marker comment is the only sanctioned label-write path.
 

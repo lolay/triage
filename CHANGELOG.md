@@ -21,6 +21,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or test fixtures.
 
 ### Fixed
+- Agent workflows: `agent-verdict:` comments now count only from users with
+  write access to the repo, or from the Copilot coding agent for its stop
+  verdicts. Before, any commenter could move an issue to the implement phase or
+  mark a PR `maintainer-pr-safe`. An issue with no state label no longer accepts
+  `agent-plan`.
 - `specs/action.md` (§4, §6), `specs/milestones.md` and `specs/releasing.md`
   no longer say the `lolay/triage-action` release workflow writes `VERSION` at
   tag time, since a bump committed after the exact tag never reaches that tag
