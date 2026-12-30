@@ -160,11 +160,11 @@
           "type": "boolean"
         },
         "matches": {
-          "description": "Regex asserted against the env value (env) or command stdout (command).",
+          "description": "RE2 regex (Go regexp) searched for in the whole env value (env) or the whole command output, stdout and stderr combined (command). ^ and $ anchor to the start and end of the whole text, not each line, and $ does not match before a trailing newline; prefix (?m) to anchor per line, e.g. '(?m)^\\s*sleep\\s+0\\b'.",
           "type": "string"
         },
         "contains": {
-          "description": "Substring asserted against command stdout.",
+          "description": "Substring asserted against command output (stdout and stderr combined).",
           "type": "string"
         },
         "exit": {

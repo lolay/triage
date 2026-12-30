@@ -7,7 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- A failed `matches` on a `command` check now adds
+  `(use (?m) to anchor ^ and $ per line)` when the pattern would have matched
+  with that flag, such as `^\s*sleep\s+0\b` against `pmset -g` output.
+
 ### Changed
+- `specs/config.md`, `triage(5)`, the JSON Schema and the README now say how
+  `matches` works: RE2 against the whole env value or command output (stdout
+  and stderr combined), with `^` and `$` anchored to the whole text unless the
+  pattern starts with `(?m)`. `examples/otoscope-mac.yaml` has a per-line
+  example.
 - Go toolchain pin (`.go-version`) bumped from 1.27.2 to 1.27.4, which fixes
   GO-2026-6859 (a `net/http` crash in the standard library that `make vuln`
   now reports). The `go.mod` floor stays at 1.26. `make doctor` now recommends

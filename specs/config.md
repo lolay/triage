@@ -222,8 +222,8 @@ Older triage releases ignore `recommended` / `recommended_from` and run the
   matches: '^[A-Z0-9]+$'
 ```
 
-- **Set (default):** variable must be present. Optional `matches:` regex. Empty
-  value counts as set.
+- **Set (default):** variable must be present. Optional `matches:` regex
+  ([syntax and anchors](#matches-patterns)). Empty value counts as set.
 - **Unset:** `unset: true` — must not be in environment. Mutually exclusive with
   `matches:`.
 
@@ -267,7 +267,8 @@ Requires `label:`. No implicit shell — `interp:` picks `sh`/`pwsh` (default `s
 Assertions (pick one mode):
 
 - **exit 0** (default)
-- `contains:` / `matches:` on stdout (bounded scan)
+- `contains:` / `matches:` on the output, stdout and stderr combined (bounded
+  scan)
 - `exit:` expected exit code
 
 Optional **`with_env:`** — map layered over process env for this command only.
@@ -275,6 +276,28 @@ Values support `{{ name }}` expansion; no `$VAR` interpolation by triage.
 
 Auth/session probes: run the tool's own check (`gcloud auth print-access-token`,
 `firebase login:list` + `contains: "@"`, …).
+
+#### `matches` patterns
+
+`matches:` (on `env` and `command`) is an [RE2](https://pkg.go.dev/regexp/syntax)
+regex (Go `regexp`) searched for in the whole env value or the whole command
+output. `^` and `$` anchor to the start and end of that whole text, not to each
+line, and `$` does not match before a trailing newline, so `^20$` fails on the
+output `20\n`. Prefix `(?m)` to anchor at each line:
+
+```yaml
+- command: pmset -g
+  label: host never sleeps (pmset sleep 0)
+  platform: macos
+  severity: warn
+  # (?m) makes ^ and $ match at each line
+  matches: '(?m)^\s*sleep\s+0\b'
+  hint: sudo pmset -a sleep 0
+```
+
+Dropping the anchor instead (`sleep\s+0`) also matches `displaysleep 0`, so the
+check would pass on a host that does sleep. When a `command` pattern fails but
+would match with `(?m)`, the failure message says so.
 
 ### `delegate`
 

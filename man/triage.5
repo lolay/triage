@@ -165,7 +165,9 @@ Environment variable presence or absence.
 Variable must be present (default).
 Optional
 .Sy matches
-regex on value.
+regex on value; see
+.Sx command
+for the syntax.
 .It Cm unset\&: Li true
 Variable must not be in the environment.
 Mutually exclusive with
@@ -211,6 +213,27 @@ map for this command only.
   label: Apple Distribution certificate
   contains: Apple Distribution
   platform: macos
+.Ed
+.Pp
+.Sy matches
+is an RE2 regex (Go regexp) searched for in the whole output, stdout and
+stderr combined.
+.Li ^
+and
+.Li $
+anchor to the start and end of the whole output, not each line, and
+.Li $
+does not match before a trailing newline.
+Prefix
+.Li (?m)
+to anchor at each line:
+.Bd -literal -offset indent
+- command: pmset -g
+  label: host never sleeps (pmset sleep 0)
+  platform: macos
+  severity: warn
+  matches: '(?m)^\es*sleep\es+0\eb'
+  hint: sudo pmset -a sleep 0
 .Ed
 .Ss delegate
 Load and run a child config in-process.
