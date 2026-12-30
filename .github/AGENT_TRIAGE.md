@@ -53,10 +53,10 @@ flowchart TD
 
 Stadium nodes are labels/states where the issue or PR sits; double-bordered rectangles are *workers* — a human actor, a bot, a GitHub Actions workflow, or a delegated Copilot session — that move the item from one label to the next. Two creation workers feed the machine, split by behavior (does it pre-label or not), which in practice tracks trust:
 
-- **direct filer** — creates the issue pre-labeled straight into `agent-triage`, bypassing the sweep: a trusted maintainer who self-labels at creation time, the issue-template checkbox (via `label-from-template.yml`), or any first-party detector added later.
+- **direct filer** — creates the issue pre-labeled straight into `agent-triage`, bypassing the sweep: a trusted maintainer who self-labels at creation time, a maintainer ticking the issue-template checkbox (via `label-from-template.yml`, which ignores the box for filers without write access), or any first-party detector added later.
 - **other filer** — a human, or a third-party bot such as Renovate. Creates the issue with **no state label**; it waits for the `agent-intake` sweep (grace period so a human can finish editing, and so untrusted authors pass the sweep's trust gate).
 
-Note: the `agent-intake` sweep in the diagram is inherited from nowline's design and is **not installed** in this estate. Issues without a state label stay out of the flow until a maintainer (or the template checkbox) adds `agent-triage`. Renovate's PRs never enter this flow; their autofix path is `renovate-autofix.yml` (see [Renovate autofix](#renovate-autofix)).
+Note: the `agent-intake` sweep in the diagram is inherited from nowline's design and is **not installed** in this estate. Issues without a state label stay out of the flow until a maintainer adds `agent-triage`, by hand or with the template checkbox. Renovate's PRs never enter this flow; their autofix path is `renovate-autofix.yml` (see [Renovate autofix](#renovate-autofix)).
 
 ## Label naming convention
 
@@ -102,7 +102,7 @@ An issue with no state label accepts only `agent-verdict: maintainer-only`. To a
 
 | Label | Where | Added by | Means | Next move |
 | --- | --- | --- | --- | --- |
-| `agent-triage` | issues | detector workflow, issue template checkbox, or direct filer | "triage me" | `agent-triage.md` runs |
+| `agent-triage` | issues | detector workflow, issue template checkbox (filers with write access), or direct filer | "triage me" | `agent-triage.md` runs |
 | `agent-plan` | issues | `agent-triage.md` (or maintainer via override) | triage approved | `agent-plan.md` runs |
 | `agent-deep` | issues | `agent-plan.md` (or maintainer via override) | plan routed to deep implement (Opus) | `agent-deep.md` runs |
 | `agent-exec` | issues | `agent-plan.md` (or maintainer via override) | plan routed to fast implement (Sonnet) | `agent-exec.md` runs |
@@ -167,7 +167,7 @@ Both `agent-plan.md` and the implement workflows (`agent-deep.md`, `agent-exec.m
 
 ## Compiling the gh-aw workflows
 
-The five phase workflows are gh-aw sources (`.github/workflows/agent-*.md`) compiled to `.lock.yml` files that GitHub Actions actually runs. The phase prompts (`.github/agent-prompts/`) and the body of the shared prelude are pulled in at runtime (`{{#runtime-import ...}}`), so **editing them needs no recompile**; editing the frontmatter of a workflow or of the prelude does.
+The five phase workflows are gh-aw sources (`.github/workflows/agent-*.md`) compiled to `.lock.yml` files that GitHub Actions actually runs. The phase prompts (`.github/agent-prompts/`) and the body of the shared prelude are pulled in at runtime (`{{#runtime-import ...}}`), but the lock files record a hash of the prelude's body. So **editing a phase prompt needs no recompile**; editing the prelude or a workflow's frontmatter does.
 
 - `make aw-compile` downloads the pinned gh-aw compiler (`GH_AW_VERSION` in the `Makefile`) and regenerates the lock files.
 - `make aw-check` recompiles and fails if any lock file changed. CI runs it, so a stale lock file cannot merge.
@@ -186,7 +186,7 @@ Renovate PRs are not part of the issue state machine. Two things cover them:
 
 ## Entry points
 
-There is no detector allowlist in this estate. An issue enters the flow when it gets `agent-triage`, either from the "Let an AI agent take a first pass" checkbox in the issue templates (`label-from-template.yml`) or from a maintainer adding the label. `maintainer-only` remains the opt-out.
+There is no detector allowlist in this estate. An issue enters the flow when it gets `agent-triage`, either from the "Let an AI agent take a first pass" checkbox in the issue templates (`label-from-template.yml`) or from a maintainer adding the label. The checkbox counts only when the filer has write access; for anyone else it does nothing, and a maintainer decides whether to add the label. `maintainer-only` remains the opt-out.
 
 ## Empty-PR ban — extended notes
 
@@ -210,7 +210,7 @@ Apply to `lolay/triage` and `lolay/triage-action` (and any repo added to the est
   - `COPILOT_GITHUB_TOKEN` — user-owned fine-grained PAT with Account permission Copilot Requests: Read. Authenticates gh-aw's Copilot engine; not interchangeable with the two above.
 - **Org-level Copilot**: cloud agent enabled, Anthropic Claude partner agent on, repository access covering these repos.
 - **Labels**: created on first use by the workflows; no manual setup needed.
-- **Issue templates**: `bug_report.yml` and `feature_request.yml` include the "Let an AI agent take a first pass" checkbox.
+- **Issue templates**: `bug_report.yml` and `feature_request.yml` include the "Let an AI agent take a first pass" checkbox, honored only for filers with write access.
 
 ## Audit trail recovery
 

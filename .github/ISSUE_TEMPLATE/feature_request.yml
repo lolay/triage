@@ -36,7 +36,7 @@ body:
     attributes:
       label: Agent first pass
       description: |
-        Checking this box adds the `agent-triage` label, which enters this issue into the agent state machine. New check types and schema changes are discuss-first (see `AI_POLICY.md`), so expect the agent to route those to a maintainer. See [`.github/AGENT_TRIAGE.md`](https://github.com/lolay/triage/blob/main/.github/AGENT_TRIAGE.md).
+        For maintainers: the box only works for people with write access; otherwise a maintainer decides. Checking it adds the `agent-triage` label, which enters this issue into the agent state machine. New check types and schema changes are discuss-first (see `AI_POLICY.md`), so expect the agent to route those to a maintainer. See [`.github/AGENT_TRIAGE.md`](https://github.com/lolay/triage/blob/main/.github/AGENT_TRIAGE.md).
       options:
         - label: Let an AI agent take a first pass at this issue.
 
