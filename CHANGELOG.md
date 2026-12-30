@@ -14,6 +14,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   recommends 1.27.5.
 - Dependencies: `golang.org/x/term` v0.49.0, `testify` v1.12.1, `govulncheck`
   v1.11.0. Contributor tools: golangci-lint v2.16.0, goreleaser v2.20.6.
+- Agent workflows are compiled with gh-aw v1.2.2 (was v0.74.8). Runs now have
+  AI-credit caps (1000 per run, 400 for threat detection, 5000 per day by
+  default, overridable with `GH_AW_DEFAULT_*` repository variables).
 
 ### Fixed
 - `specs/action.md` (§4, §6), `specs/milestones.md` and `specs/releasing.md`
