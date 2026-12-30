@@ -28,6 +28,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the automatic flow: Renovate's `triage CLI` PR bumps `VERSION` and
   automerges on green CI, and the action's release workflow tags that commit.
 
+### Security
+- `agent-verdict-apply.yml` no longer lets any commenter drive the agent state
+  machine. Verdict comments count only from users with write access and, on
+  issues, from the Copilot coding agent; others are ignored without a reply.
+  An issue with no state label no longer accepts `agent-plan`.
+- The issue templates' "Let an AI agent take a first pass" checkbox works only
+  for filers with write access. A maintainer can still add `agent-triage` to
+  anyone's issue.
+
 ## [0.5.0] - 2026-10-13
 
 ### Added

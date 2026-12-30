@@ -1,13 +1,15 @@
 name: Copilot PR stamp
 
 # Stamps the copilot-pr metadata label on PRs authored by Copilot's
-# coding-agent identity. This is the SINGLE chokepoint in the estate where
-# the rename-fragile bot-identity check lives. Downstream workflows
-# (copilot-pr-validate.yml, agent-review.md, agent-pr-merged.yml) filter
-# on the label instead of repeating this check.
+# coding-agent identity. This is the single chokepoint for the rename-fragile
+# check on who authored a PR. Downstream workflows (copilot-pr-validate.yml,
+# agent-review.md, agent-pr-merged.yml) filter on the label instead of
+# repeating this check.
 #
 # When GitHub next renames the Copilot bot (e.g. to copilot-coding-agent[bot])
-# only this file needs updating — no gh aw compile, no downstream edits.
+# update this file and the comment-author gate in agent-verdict-apply.yml, which
+# has no label to filter on. internal/workflows/verdict_apply_test.go fails if
+# the gate misses a login listed here. No gh aw compile needed.
 
 on:
   pull_request:

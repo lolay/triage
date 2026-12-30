@@ -4,7 +4,7 @@ Body content for the gh-aw workflow .github/workflows/agent-review.md.
 Phase 4 (PR judgment) of the triage-estate agent state machine. Triggered on
 pull_request.opened, pull_request.synchronize, and pull_request.ready_for_review
 for PRs carrying the copilot-pr metadata label. The label is stamped by
-copilot-pr-stamp.yml (the single chokepoint where Copilot bot identity is checked).
+copilot-pr-stamp.yml (the single chokepoint where a PR author's Copilot identity is checked).
 Frontmatter is added in Phase 2 of the rollout plan; the shared prelude is imported
 and prepended at compile time.
 -->

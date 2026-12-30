@@ -4,6 +4,13 @@ name: Label from issue template
 # a first pass" checkbox checked. GitHub issue forms don't natively turn
 # checkbox state into labels, so this workflow does the mapping.
 #
+# Only filers with write or admin on this repo count (maintain reports as write).
+# The label is applied with a maintainer's PAT, so the phase workflows' role
+# checks see the PAT's owner and would let any outsider's issue spend AI credits.
+# For anyone else the box is ignored without a comment; a maintainer can still
+# add agent-triage by hand. Same rule as agent-verdict-apply.yml's author gate.
+# Tests: internal/workflows/label_from_template_test.go.
+#
 # The checkbox text must match the label text in bug_report.yml and
 # feature_request.yml exactly (minus the leading "[ ] " / "[x] " marker).
 
@@ -18,15 +25,36 @@ jobs:
   apply-agent-label:
     name: Apply agent-triage from checkbox
     runs-on: ubuntu-latest
-    env:
-      # GH_AW_AGENT_TOKEN (not GITHUB_TOKEN): the agent-triage label must fire
-      # agent-triage.lock.yml, and GITHUB_TOKEN-driven events never start other
-      # workflows (GitHub loop prevention). lolay/nowline's copy uses
-      # GITHUB_TOKEN here, which leaves the checkbox path inert.
-      GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
     steps:
-      - name: Check for agent-first-pass box and label
+      - name: Check issue filer
+        id: filer
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILER_LOGIN: ${{ github.event.issue.user.login }}
+          FILER_TYPE: ${{ github.event.issue.user.type }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          allowed=false
+          if [[ "$FILER_TYPE" == "User" ]]; then
+            permission=$(gh api "repos/$REPO/collaborators/$FILER_LOGIN/permission" --jq '.permission')
+            case "$permission" in
+              admin | write) allowed=true ;;
+            esac
+          fi
+
+          echo "Issue filer '$FILER_LOGIN' ($FILER_TYPE): allowed=$allowed"
+          echo "allowed=$allowed" >> "$GITHUB_OUTPUT"
+
+      - name: Check for agent-first-pass box and label
+        if: steps.filer.outputs.allowed == 'true'
+        env:
+          # GH_AW_AGENT_TOKEN (not GITHUB_TOKEN): the agent-triage label must fire
+          # agent-triage.lock.yml, and GITHUB_TOKEN-driven events never start other
+          # workflows (GitHub loop prevention). lolay/nowline's copy uses
+          # GITHUB_TOKEN here, which leaves the checkbox path inert.
+          GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           # Pass untrusted issue body through env, never inline-interpolate into
           # the shell script. See actionlint expression-untrusted check and
           # GitHub's secure-use guidance for script-injection mitigation.

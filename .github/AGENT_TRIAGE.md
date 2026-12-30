@@ -53,10 +53,10 @@ flowchart TD
 
 Stadium nodes are labels/states where the issue or PR sits; double-bordered rectangles are *workers* — a human actor, a bot, a GitHub Actions workflow, or a delegated Copilot session — that move the item from one label to the next. Two creation workers feed the machine, split by behavior (does it pre-label or not), which in practice tracks trust:
 
-- **direct filer** — creates the issue pre-labeled straight into `agent-triage`, bypassing the sweep: a trusted maintainer who self-labels at creation time, the issue-template checkbox (via `label-from-template.yml`), or any first-party detector added later.
+- **direct filer** — creates the issue pre-labeled straight into `agent-triage`, bypassing the sweep: a trusted maintainer who self-labels at creation time, a maintainer ticking the issue-template checkbox (via `label-from-template.yml`, which ignores the box for filers without write access), or any first-party detector added later.
 - **other filer** — a human, or a third-party bot such as Renovate. Creates the issue with **no state label**; it waits for the `agent-intake` sweep (grace period so a human can finish editing, and so untrusted authors pass the sweep's trust gate).
 
-Note: the `agent-intake` sweep in the diagram is inherited from nowline's design and is **not installed** in this estate. Issues without a state label stay out of the flow until a maintainer (or the template checkbox) adds `agent-triage`. Renovate's PRs never enter this flow; their autofix path is `renovate-autofix.yml` (see [Renovate autofix](#renovate-autofix)).
+Note: the `agent-intake` sweep in the diagram is inherited from nowline's design and is **not installed** in this estate. Issues without a state label stay out of the flow until a maintainer adds `agent-triage`, by hand or with the template checkbox. Renovate's PRs never enter this flow; their autofix path is `renovate-autofix.yml` (see [Renovate autofix](#renovate-autofix)).
 
 ## Label naming convention
 
@@ -74,7 +74,7 @@ State labels are mutually exclusive. At any moment an issue carries exactly one 
 
 Two glue workflows enforce the lifecycle together:
 
-- [`.github/workflows/agent-verdict-apply.yml`](./workflows/agent-verdict-apply.yml) — the only sanctioned path for an agent (gh-aw phase orchestrator or Copilot session) to add a state label. It reads a verdict marker from a comment, validates the proposed transition against the state machine, and refuses to apply an `agent-*` verdict when any `originator-*` or `maintainer-*` label is present. Phase workflow frontmatter has no `safe-outputs.add-labels` capability.
+- [`.github/workflows/agent-verdict-apply.yml`](./workflows/agent-verdict-apply.yml) — the only sanctioned path for an agent (gh-aw phase orchestrator or Copilot session) to add a state label. It checks that the comment's author may post verdicts (see [Who may post a verdict](#who-may-post-a-verdict)), reads the verdict marker, validates the proposed transition against the state machine, and refuses to apply an `agent-*` verdict when any `originator-*` or `maintainer-*` label is present. Phase workflow frontmatter has no `safe-outputs.add-labels` capability.
 - [`.github/workflows/agent-label-transition.yml`](./workflows/agent-label-transition.yml) — singleton cleanup. When an `originator-*` or `maintainer-*` label is added (by a maintainer or by verdict-apply), strips all other state labels (owner-role labels win unconditionally). When an `agent-*` label is added (by verdict-apply after its override check passed), strips prior `agent-*` labels only and leaves `originator-*`/`maintainer-*` labels intact as defence-in-depth.
 
 Why this design:
@@ -83,11 +83,26 @@ Why this design:
 - **Self-healing owner transitions.** A maintainer swapping `maintainer-decide` for `agent-deep` only needs to add `agent-deep`; cleanup removes `maintainer-decide` automatically.
 - **Audit trail intact.** GitHub's timeline records every label add/remove, so the full lineage is recoverable from `gh api repos/lolay/triage/issues/<n>/timeline` even though the current label set only shows the current state.
 
+### Who may post a verdict
+
+`lolay/triage` is public, so anyone can comment on an issue or PR. The verdict's label is applied with a maintainer's PAT, so the role checks in the phase workflows see the PAT's owner and pass whoever wrote the comment. `agent-verdict-apply.yml` therefore checks the author first, before it parses anything:
+
+| Author | Verdicts honored | How it's recognized |
+| --- | --- | --- |
+| User with write, maintain or admin on the repo | yes, issues and PRs | collaborator permission API. Org membership alone isn't enough |
+| gh-aw phase orchestrators | yes, issues and PRs | their comments are posted with `GH_AW_GITHUB_TOKEN`, so they appear as that PAT's owner, who needs write access |
+| Copilot coding agent (`Copilot`, `copilot-swe-agent[bot]`) | issues only | login plus account type `Bot`, the same logins as `copilot-pr-stamp.yml` |
+| Everyone else, including the issue's filer and other bots | no | ignored without a reply, so outsiders can't make the bot comment |
+
+`github-actions[bot]` is deliberately not on the list. It's the author when `GH_AW_GITHUB_TOKEN` is missing and gh-aw falls back to `GITHUB_TOKEN`, but GitHub doesn't start workflows from `GITHUB_TOKEN` events, so those verdicts never reach this workflow anyway.
+
+An issue with no state label accepts only `agent-verdict: maintainer-only`. To admit an issue, a maintainer adds a label. This also means that removing `agent-triage` while triage is running stops the flow: the late `agent-plan` verdict is rejected.
+
 ## Label glossary
 
 | Label | Where | Added by | Means | Next move |
 | --- | --- | --- | --- | --- |
-| `agent-triage` | issues | detector workflow, issue template checkbox, or direct filer | "triage me" | `agent-triage.md` runs |
+| `agent-triage` | issues | detector workflow, issue template checkbox (filers with write access), or direct filer | "triage me" | `agent-triage.md` runs |
 | `agent-plan` | issues | `agent-triage.md` (or maintainer via override) | triage approved | `agent-plan.md` runs |
 | `agent-deep` | issues | `agent-plan.md` (or maintainer via override) | plan routed to deep implement (Opus) | `agent-deep.md` runs |
 | `agent-exec` | issues | `agent-plan.md` (or maintainer via override) | plan routed to fast implement (Sonnet) | `agent-exec.md` runs |
@@ -126,7 +141,7 @@ The state machine forbids PRs with zero diff. (See `lolay/nowline` commit `84636
 
 The verdict marker is the literal plain-text line `agent-verdict: <label>` (no backticks, no HTML comment, no code fence) and must be the **first non-blank line** of the comment body. `agent-verdict-apply.yml` reads it, validates the transition against the state machine, and applies the label. The plain-text form is required because gh-aw's safe-outputs content sanitizer transforms XML/HTML-comment syntax into a custom self-closing-tag form (T6 Markdown Safety in the [Safe Outputs Specification](https://github.github.com/gh-aw/reference/safe-outputs-specification/)) that the parser cannot match.
 
-Both `agent-plan.md` and the implement workflows (`agent-deep.md`, `agent-exec.md`) can emit any of these terminals; plan is expected to catch most cases, and the implement-phase fallback is the last-line defence if Copilot finds zero diff at the end. **For Copilot coding-agent sessions**: when the diff is empty after attempting the plan, post a comment with the appropriate verdict marker instead of opening a zero-diff PR or calling `gh issue edit --add-label` directly. `agent-verdict-apply.yml` is author-agnostic — Copilot's comment flows through the same mechanism as gh-aw orchestrator verdicts.
+Both `agent-plan.md` and the implement workflows (`agent-deep.md`, `agent-exec.md`) can emit any of these terminals; plan is expected to catch most cases, and the implement-phase fallback is the last-line defence if Copilot finds zero diff at the end. **For Copilot coding-agent sessions**: when the diff is empty after attempting the plan, post a comment with the appropriate verdict marker instead of opening a zero-diff PR or calling `gh issue edit --add-label` directly. `agent-verdict-apply.yml` recognizes Copilot's identity, so its comment on the issue flows through the same mechanism as gh-aw orchestrator verdicts.
 
 `agent-review.md` has its own defensive empty-PR check: if a PR somehow lands with an empty diff, it emits `maintainer-pr-review` with a comment recommending the PR be closed.
 
@@ -141,8 +156,8 @@ Both `agent-plan.md` and the implement workflows (`agent-deep.md`, `agent-exec.m
 | [`.github/workflows/agent-review.md`](./workflows/agent-review.md) | gh-aw | `pull_request.opened`/`synchronize` for `copilot-pr`-labeled PRs | add label `maintainer-pr-safe` or `maintainer-pr-review` + comment |
 | [`.github/workflows/human-action-comment.yml`](./workflows/human-action-comment.yml) | plain | `issues.labeled` + `pull_request.labeled` for `originator-*`/`maintainer-*` | post next-action comment with link to `.github/agent-actions/<label>.md` |
 | [`.github/workflows/agent-pr-merged.yml`](./workflows/agent-pr-merged.yml) | plain | `pull_request.closed && merged` for `copilot-pr`-labeled PRs | parse `Closes #N`, add `agent-done` to issue |
-| [`.github/workflows/agent-verdict-apply.yml`](./workflows/agent-verdict-apply.yml) | plain | `issue_comment.created` on issues + PRs | parse verdict marker from comment; check state-machine allowed-list + `originator-*`/`maintainer-*` override; apply proposed state label via `GH_AW_AGENT_TOKEN` so downstream phase fires |
-| [`.github/workflows/copilot-pr-stamp.yml`](./workflows/copilot-pr-stamp.yml) | plain | `pull_request.opened` by Copilot identity | add `copilot-pr` metadata label; the only place in the estate that checks bot identity |
+| [`.github/workflows/agent-verdict-apply.yml`](./workflows/agent-verdict-apply.yml) | plain | `issue_comment.created` on issues + PRs | ignore comments from authors without write access (Copilot excepted, on issues); parse verdict marker from comment; check state-machine allowed-list + `originator-*`/`maintainer-*` override; apply proposed state label via `GH_AW_AGENT_TOKEN` so downstream phase fires |
+| [`.github/workflows/copilot-pr-stamp.yml`](./workflows/copilot-pr-stamp.yml) | plain | `pull_request.opened` by Copilot identity | add `copilot-pr` metadata label; the only place that checks a PR author's bot identity (`agent-verdict-apply.yml` checks comment authors) |
 | [`.github/workflows/copilot-pr-validate.yml`](./workflows/copilot-pr-validate.yml) | plain | `pull_request.labeled` for `copilot-pr` + `synchronize`/`ready_for_review` | close PR + relabel linked issue to `originator-input` if any of the 3 contract checks fail (non-empty diff, `Closes #N`, `Assisted-by:` in body) |
 | [`.github/workflows/agent-issue-close.yml`](./workflows/agent-issue-close.yml) | plain | `issues.labeled` for `agent-done`, gated by `state == 'open'` | `gh issue close $ISSUE` |
 | [`.github/workflows/agent-label-transition.yml`](./workflows/agent-label-transition.yml) | plain | any `agent-…` / `originator-…` / `maintainer-…` label add | remove all other state labels from target |
@@ -152,7 +167,7 @@ Both `agent-plan.md` and the implement workflows (`agent-deep.md`, `agent-exec.m
 
 ## Compiling the gh-aw workflows
 
-The five phase workflows are gh-aw sources (`.github/workflows/agent-*.md`) compiled to `.lock.yml` files that GitHub Actions actually runs. The phase prompts (`.github/agent-prompts/`) and the body of the shared prelude are pulled in at runtime (`{{#runtime-import ...}}`), so **editing them needs no recompile**; editing the frontmatter of a workflow or of the prelude does.
+The five phase workflows are gh-aw sources (`.github/workflows/agent-*.md`) compiled to `.lock.yml` files that GitHub Actions actually runs. The phase prompts (`.github/agent-prompts/`) and the body of the shared prelude are pulled in at runtime (`{{#runtime-import ...}}`), but the lock files record a hash of the prelude's body. So **editing a phase prompt needs no recompile**; editing the prelude or a workflow's frontmatter does.
 
 - `make aw-compile` downloads the pinned gh-aw compiler (`GH_AW_VERSION` in the `Makefile`) and regenerates the lock files.
 - `make aw-check` recompiles and fails if any lock file changed. CI runs it, so a stale lock file cannot merge.
@@ -171,7 +186,7 @@ Renovate PRs are not part of the issue state machine. Two things cover them:
 
 ## Entry points
 
-There is no detector allowlist in this estate. An issue enters the flow when it gets `agent-triage`, either from the "Let an AI agent take a first pass" checkbox in the issue templates (`label-from-template.yml`) or from a maintainer adding the label. `maintainer-only` remains the opt-out.
+There is no detector allowlist in this estate. An issue enters the flow when it gets `agent-triage`, either from the "Let an AI agent take a first pass" checkbox in the issue templates (`label-from-template.yml`) or from a maintainer adding the label. The checkbox counts only when the filer has write access; for anyone else it does nothing, and a maintainer decides whether to add the label. `maintainer-only` remains the opt-out.
 
 ## Empty-PR ban — extended notes
 
@@ -195,7 +210,7 @@ Apply to `lolay/triage` and `lolay/triage-action` (and any repo added to the est
   - `COPILOT_GITHUB_TOKEN` — user-owned fine-grained PAT with Account permission Copilot Requests: Read. Authenticates gh-aw's Copilot engine; not interchangeable with the two above.
 - **Org-level Copilot**: cloud agent enabled, Anthropic Claude partner agent on, repository access covering these repos.
 - **Labels**: created on first use by the workflows; no manual setup needed.
-- **Issue templates**: `bug_report.yml` and `feature_request.yml` include the "Let an AI agent take a first pass" checkbox.
+- **Issue templates**: `bug_report.yml` and `feature_request.yml` include the "Let an AI agent take a first pass" checkbox, honored only for filers with write access.
 
 ## Audit trail recovery
 
@@ -214,10 +229,12 @@ Every label add and remove event is durable in the timeline. Every comment that 
 - **Plan re-fires repeatedly.** Plan re-fires whenever its trigger label is re-added. If a maintainer keeps swapping `originator-input` → `agent-plan` without the filer responding to the agent's questions, the plan will keep producing the same `originator-input` output. The right move: the filer replies to the questions in a comment, *then* the label is swapped.
 - **Issue closed but `agent-done` not present.** GitHub's `Closes #N` auto-close fires before `agent-pr-merged.yml` can add the label, depending on race ordering. In that case `agent-pr-merged.yml` adds `agent-done` post-close; the `agent-issue-close.yml` workflow is a no-op when the issue is already closed. Both terminals are reachable; search by `is:closed label:agent-done` for the canonical query.
 - **Two phase workflows ran on the same issue back-to-back.** Expected if a maintainer added two labels in quick succession or if a workflow re-fired. The cleanup workflow ensures the state label set ends as a singleton; intermediate phases that ran before the wrong label was removed are harmless (they're judgment-only — no PR was opened from them).
-- **Copilot session opened a PR but `agent-review.md` didn't fire.** First check whether `copilot-pr-stamp.yml` ran: `gh run list --workflow=copilot-pr-stamp.yml --limit 5`. If stamp didn't run, the PR author wasn't a recognised Copilot identity — update the `if:` in `.github/workflows/copilot-pr-stamp.yml` to include the new identity literal (the only place the check lives). If stamp ran and the `copilot-pr` label is present on the PR, check `gh run list --workflow=agent-review.md --limit 5` — the review workflow's `if:` is `contains(labels, 'copilot-pr')`, so the label being present should be sufficient. Also check the `bots:` list in `agent-review.md` — it's retained as defense-in-depth; if gh-aw's pre-activation gate rejects the PR, add the new bot identity there too.
+- **Copilot session opened a PR but `agent-review.md` didn't fire.** First check whether `copilot-pr-stamp.yml` ran: `gh run list --workflow=copilot-pr-stamp.yml --limit 5`. If stamp didn't run, the PR author wasn't a recognised Copilot identity — update the `if:` in `.github/workflows/copilot-pr-stamp.yml` to include the new identity literal, and add it to the author gate in `agent-verdict-apply.yml` too. If stamp ran and the `copilot-pr` label is present on the PR, check `gh run list --workflow=agent-review.md --limit 5` — the review workflow's `if:` is `contains(labels, 'copilot-pr')`, so the label being present should be sufficient. Also check the `bots:` list in `agent-review.md` — it's retained as defense-in-depth; if gh-aw's pre-activation gate rejects the PR, add the new bot identity there too.
 - **PR was auto-closed by `copilot-pr-validate.yml`.** The validate workflow enforces three checks on every `copilot-pr`-labeled PR: (1) non-empty diff — if Copilot opened a zero-diff PR, the implementation phase should have emitted `agent-done` or `originator-input` instead; re-add the correct label to the issue and close the PR manually if needed; (2) `Closes #N` in the PR body — add the missing reference and `gh pr reopen <PR>` to re-trigger validation; (3) `Assisted-by: <model>` in the PR body's `## AI assistance` section — add the missing line and reopen. After fixing the PR body, push a new commit or reopen the PR to trigger the `synchronize`/`ready_for_review` re-validation run.
 - **Verdict suppressed by owner-role override.** An `agent-verdict: agent-*` comment was posted but the issue (or PR) already carries an `originator-*` or `maintainer-*` label applied by a maintainer to take the work offline. `agent-verdict-apply.yml` detects the override and posts a follow-up comment naming the offending label. To resume the agent flow, a maintainer removes the owner-role label and adds the desired `agent-*` label (or re-adds `agent-triage` to restart from Phase 1). The cleanup workflow's refined behaviour (don't strip `originator-*`/`maintainer-*` when adding `agent-*`) is the belt-and-suspenders here.
-- **Verdict rejected: not allowed from current state.** The proposed verdict isn't in the allowed-list for the issue/PR's current state. Examples: `agent-verdict: maintainer-pr-safe` posted on an issue (PR-only verdict), or `agent-verdict: agent-plan` posted on an issue already labeled `agent-deep`. The state-machine case statement in `agent-verdict-apply.yml` is the canonical encoding; check it against the state diagram above. To recover, post a new comment with a valid verdict for the current state, or transition manually via label-swap.
+- **Verdict rejected: not allowed from current state.** The proposed verdict isn't in the allowed-list for the issue/PR's current state. Examples: `agent-verdict: maintainer-pr-safe` posted on an issue (PR-only verdict), `agent-verdict: agent-plan` posted on an issue already labeled `agent-deep`, or `agent-verdict: agent-plan` posted on an issue with no state label. The state-machine case statement in `agent-verdict-apply.yml` is the canonical encoding; check it against the state diagram above. To recover, post a new comment with a valid verdict for the current state, or transition manually via label-swap.
+- **Verdict ignored, no follow-up comment (author not allowed).** The run's `Check comment author` step logs `allowed=false`. The author has no write access, or is a bot other than Copilot, or is Copilot commenting on a PR. If a gh-aw phase posted it, the owner of `GH_AW_GITHUB_TOKEN` needs write on this repo. If Copilot posted it under a new login, add that login to the gate and to `copilot-pr-stamp.yml`. If the step failed instead, the permission lookup errored: re-run the job.
+- **Copilot's verdict never ran (`action_required`).** GitHub can hold workflow runs triggered by Copilot until someone with write access approves them, and marks them failed if nobody does. Find them with `gh run list --workflow=agent-verdict-apply.yml --status action_required`, then either approve the run or apply the label by hand.
 - **Verdict silently dropped (marker mangled).** If your agent emits the marker but `agent-verdict-apply.yml` logs `No verdict marker on first non-blank line; treating as regular comment` and never posts a follow-up, the marker likely got transformed by gh-aw's safe-outputs content sanitizer. The marker must be the literal plain-text line `agent-verdict: <label>` — no backticks, no HTML comment, no code fence. Check the rendered comment body on the issue/PR (not the agent's intended output) to see what landed.
 
 ## FAQ

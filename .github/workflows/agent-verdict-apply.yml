@@ -2,6 +2,8 @@ name: Agent verdict apply
 
 # Reads a verdict marker from a newly-posted issue or PR comment and applies
 # the proposed state label, gated by:
+#   (0) the comment's author must be allowed to drive the state machine (see
+#       "Who may post a verdict" below) — checked before the body is parsed,
 #   (a) any `originator-*` or `maintainer-*` label currently present blocks
 #       any `agent-*` verdict (the override check — humans win unconditionally),
 #   (b) the proposed verdict must be in the per-state allowed-verdicts list
@@ -13,11 +15,25 @@ name: Agent verdict apply
 #       `<!-- agent-verdict: <label> -->` form was mangled by gh-aw's T6
 #       Markdown Safety transformations and silently dropped by the parser.)
 #
-# Triggered by issue_comment.created on both issues and PRs. Author-agnostic
-# by design: verdicts emitted by gh-aw phase orchestrators (via the
-# safe-outputs.add-comment channel), by Copilot coding-agent sessions (their
-# empty-diff fallback path inside agent-deep / agent-exec), and by human
-# moderators using the same marker syntax all flow through this workflow.
+# Triggered by issue_comment.created on both issues and PRs.
+#
+# Who may post a verdict. This repo is public, so anyone can comment, and the
+# label is applied with a maintainer's PAT: downstream role checks see the PAT's
+# owner, not the commenter. The gate job is therefore the only place that checks
+# who is asking. It allows:
+#   - Users with write or admin on this repo, read from the collaborator
+#     permission API (maintain reports as write, triage as read). This covers
+#     human moderators and the gh-aw phase orchestrators, whose comments are
+#     posted with GH_AW_GITHUB_TOKEN and so appear as that PAT's owner.
+#     author_association is not used, because MEMBER doesn't imply write access.
+#   - The Copilot coding agent, on issues only (its fallback verdicts inside
+#     agent-deep / agent-exec). It has no reason to judge a PR, least of all its
+#     own. Keep its logins in step with copilot-pr-stamp.yml; the test enforces it.
+# Everyone else is ignored without a reply: answering would let outsiders make
+# the bot comment. github-actions[bot] is left out on purpose: GITHUB_TOKEN
+# comments never trigger this workflow, so allowing it would gain nothing.
+#
+# Tests: internal/workflows/verdict_apply_test.go runs these scripts as written.
 #
 # Uses GH_AW_AGENT_TOKEN (not GITHUB_TOKEN) so the resulting labeled event
 # fires downstream phase workflows. Same loop-prevention finding as
@@ -27,7 +43,7 @@ name: Agent verdict apply
 # Self-loop safety: when this workflow posts a follow-up comment (suppression
 # or rejection), that fires another issue_comment.created -> another
 # agent-verdict-apply run -> parse step finds no marker on the first non-blank
-# line -> exits silently. No infinite loop.
+# line -> the apply job is skipped. No infinite loop.
 
 on:
   issue_comment:
@@ -38,26 +54,51 @@ permissions:
   pull-requests: write
   contents: read
 
-concurrency:
-  # Serialize verdicts on the same issue/PR; parallelize across different ones.
-  # cancel-in-progress: false — both runs must complete; cancellation could
-  # leave a verdict half-applied.
-  group: agent-verdict-apply-${{ github.repository }}-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
-  apply:
-    name: Apply verdict label
+  gate:
+    name: Check author and parse verdict
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
-      COMMENT_BODY: ${{ github.event.comment.body }}
-      ISSUE_NUMBER: ${{ github.event.issue.number }}
-      REPO: ${{ github.repository }}
-      IS_PR: ${{ github.event.issue.pull_request != null }}
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.parse.outputs.verdict }}
     steps:
+      - name: Check comment author
+        id: author
+        env:
+          # Read-only lookup; the PAT stays out of this job.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUTHOR_LOGIN: ${{ github.event.comment.user.login }}
+          AUTHOR_TYPE: ${{ github.event.comment.user.type }}
+          IS_PR: ${{ github.event.issue.pull_request != null }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          allowed=false
+          case "$AUTHOR_TYPE" in
+            Bot)
+              case "$AUTHOR_LOGIN" in
+                Copilot | 'copilot-swe-agent[bot]')
+                  if [[ "$IS_PR" != "true" ]]; then allowed=true; fi ;;
+              esac ;;
+            User)
+              # A failed lookup fails the job: nothing is applied, and a
+              # maintainer's lost verdict shows up as a red run.
+              permission=$(gh api "repos/$REPO/collaborators/$AUTHOR_LOGIN/permission" --jq '.permission')
+              case "$permission" in
+                admin | write) allowed=true ;;
+              esac ;;
+          esac
+
+          echo "Comment author '$AUTHOR_LOGIN' ($AUTHOR_TYPE): allowed=$allowed"
+          echo "allowed=$allowed" >> "$GITHUB_OUTPUT"
+
       - name: Parse verdict marker
         id: parse
+        if: steps.author.outputs.allowed == 'true'
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
 
@@ -77,18 +118,33 @@ jobs:
 
           if [[ -z "$verdict" ]]; then
             echo "No verdict marker on first non-blank line; treating as regular comment."
-            echo "found=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           echo "Parsed verdict: $verdict"
-          echo "found=true" >> "$GITHUB_OUTPUT"
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
 
+  apply:
+    name: Apply verdict label
+    needs: gate
+    if: needs.gate.outputs.verdict != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      # Serialize verdicts on the same issue/PR; parallelize across different
+      # ones. cancel-in-progress: false — both runs must complete; cancellation
+      # could leave a verdict half-applied. Set on this job, not the workflow:
+      # GitHub keeps one pending run per group and cancels the older one, so at
+      # workflow level any outsider's comment could displace a queued verdict.
+      group: agent-verdict-apply-${{ github.repository }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
       - name: Apply verdict with state-machine and override check
-        if: steps.parse.outputs.found == 'true'
         env:
-          VERDICT: ${{ steps.parse.outputs.verdict }}
+          GH_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+          IS_PR: ${{ github.event.issue.pull_request != null }}
+          VERDICT: ${{ needs.gate.outputs.verdict }}
         run: |
           set -euo pipefail
 
@@ -143,7 +199,11 @@ jobs:
             esac
           else
             case "$current_state" in
-              ""|"agent-triage")          allowed="agent-plan maintainer-only" ;;
+              # No state label: only parking is allowed. A maintainer admits an
+              # issue by adding a label, and removing agent-triage while triage
+              # is running must not let its late agent-plan restart the flow.
+              "")                         allowed="maintainer-only" ;;
+              "agent-triage")             allowed="agent-plan maintainer-only" ;;
               "agent-plan")               allowed="agent-deep agent-exec agent-done originator-input maintainer-decide" ;;
               "agent-deep"|"agent-exec")  allowed="agent-done originator-input maintainer-decide" ;;
               *)                          allowed="" ;;

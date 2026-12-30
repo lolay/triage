@@ -34,8 +34,8 @@ actionlint at the Makefile's pins.
 
 AI-assisted contributions are welcome under [`AI_POLICY.md`](./AI_POLICY.md)
 (`Assisted-by:` on every AI-assisted commit and in the PR). Agents start from
-[`AGENTS.md`](./AGENTS.md). Issues can opt into an agent first pass (a checkbox
-in the issue templates); the triage → plan → implement → review state machine,
+[`AGENTS.md`](./AGENTS.md). Maintainers can opt an issue into an agent first pass (a
+checkbox in the issue templates, or the `agent-triage` label); the triage → plan → implement → review state machine,
 its labels, and how to override it are documented in
 [`.github/AGENT_TRIAGE.md`](./.github/AGENT_TRIAGE.md). Every agent PR still
 needs a maintainer's Approve + Merge.
