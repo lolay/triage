@@ -93,7 +93,7 @@ Same shape as `agent-deep`'s Step 4. If the Copilot session, after attempting th
 - `agent-verdict: agent-done` — the work was already there. `agent-verdict-apply.yml` applies the label; `agent-issue-close.yml` closes the issue.
 - `agent-verdict: originator-input` — the issue under-specified what's needed. Issue stays open awaiting filer input.
 
-`agent-verdict-apply.yml` is author-agnostic — the Copilot session's comment flows through the same mechanism as gh-aw orchestrator verdicts. Copilot must NOT call `gh issue edit --add-label` directly — the verdict-marker comment is the only sanctioned label-write path.
+`agent-verdict-apply.yml` ignores verdicts from authors without write access, but it recognizes the Copilot identity on issues, so the Copilot session's comment flows through the same mechanism as gh-aw orchestrator verdicts. Post it on the issue: Copilot verdicts on PRs are ignored. Copilot must NOT call `gh issue edit --add-label` directly — the verdict-marker comment is the only sanctioned label-write path.
 
 ## Don't
 
