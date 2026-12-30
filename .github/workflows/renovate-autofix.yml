@@ -86,7 +86,7 @@ jobs:
             printf '@copilot CI failed on this Renovate PR ([run](%s), commit %s). Please fix it:\n\n' "$RUN_URL" "${HEAD_SHA:0:7}"
             printf '%s\n\n' "${failed_jobs:-- (see the run for failed jobs)}"
             printf '%s\n' "- Keep the dependency update Renovate made; make the smallest change that gets \`make pre-commit\` (and \`make aw-check\` where it exists) passing."
-            printf '%s\n' "- If the update needs generated files refreshed (for example \`make aw-compile\` after a gh-aw bump, or \`go mod tidy\`), use the repo's Makefile targets, never hand edits."
+            printf '%s\n' "- If the update needs generated files refreshed (for example \`make aw-pin\` then \`make aw-compile\` after a gh-aw bump, or \`go mod tidy\`), use the repo's Makefile targets, never hand edits."
             printf '%s\n' "- Follow AGENTS.md and AI_POLICY.md: add an \`Assisted-by:\` trailer to each commit."
             printf '%s\n\n' "- If the update cannot be made to work without a design decision (breaking API, policy change), don't force it: explain what blocks it in a comment instead."
             printf '%s\n\n' "Auto-merge has been turned off for this PR; a maintainer will review and merge after your fix."
