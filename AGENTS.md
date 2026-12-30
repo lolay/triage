@@ -22,6 +22,7 @@ make init INSTALL_PACKAGES=1   # go mod download + pinned golangci-lint/actionli
 make build                     # compile bin/triage
 make pre-commit                # full gate (alias of make ci): build + lint + test
 make vuln                      # govulncheck
+make aw-pin                    # after a GH_AW_VERSION bump, before aw-compile
 make aw-check                  # only if you touched frontmatter in .github/workflows/agent-*.md or the prelude
 ```
 
@@ -62,6 +63,6 @@ need `Closes #N` and the plan reproduced under `## Plan from issue`
 
 If you are asked to fix a failing Renovate PR: keep the update, make the
 smallest change that gets `make pre-commit` green, regenerate files with
-Makefile targets (`go mod tidy`, `make aw-compile`) rather than by hand, and
-explain in a comment instead of forcing a fix when the update needs a design
-decision.
+Makefile targets (`go mod tidy`; for a gh-aw bump, `make aw-pin` then
+`make aw-compile`) rather than by hand, and explain in a comment instead of
+forcing a fix when the update needs a design decision.

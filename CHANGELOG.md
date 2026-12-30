@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `make aw-pin` writes the `github/gh-aw-actions/setup` commit SHA for
+  `GH_AW_VERSION` into `.github/aw/actions-lock.json`, so a gh-aw compiler bump
+  no longer needs a hand edit (`make aw-pin`, then `make aw-compile`).
+
 ### Changed
 - Go toolchain pin (`.go-version`) bumped from 1.27.2 to 1.27.5, which includes
   the 1.27.4 fix for GO-2026-6859 (a `net/http` crash in the standard library
