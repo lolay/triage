@@ -157,6 +157,8 @@ The five phase workflows are gh-aw sources (`.github/workflows/agent-*.md`) comp
 - `make aw-compile` downloads the pinned gh-aw compiler (`GH_AW_VERSION` in the `Makefile`) and regenerates the lock files.
 - `make aw-check` recompiles and fails if any lock file changed. CI runs it, so a stale lock file cannot merge.
 - Renovate tracks `GH_AW_VERSION` in its own ungrouped PR. That PR fails `aw-check` until the lock files are regenerated, which is exactly what `renovate-autofix.yml` asks Copilot to do.
+- When bumping `GH_AW_VERSION`, first replace the `github/gh-aw-actions/setup` entry in `.github/aw/actions-lock.json` with the new version and its commit SHA (`git ls-remote https://github.com/github/gh-aw-actions 'refs/tags/vX.Y.Z^{}'`). The compiler runs offline and doesn't know that SHA; without the entry it falls back to a mutable tag, and `make aw-compile` fails.
+- Renovate ignores the `.lock.yml` files (`renovate.json`): the compiler sets every action version inside them.
 
 nowline's `agent-aw-update.yml` (weekly `gh aw update --all`) is not ported: these workflows have no upstream `source:` pin, so it would always be a no-op. The compiler pin above plays that role.
 

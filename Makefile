@@ -48,10 +48,10 @@ MODE ?= default
 # and actionlint via `make install-tools` and reads the goreleaser pin via
 # `make print-GORELEASER_VERSION`; Renovate bumps both lines (custom managers in
 # .github/renovate-shared.json). Keep the `NAME ?= vX.Y.Z` shape intact.
-GOLANGCI_LINT_VERSION ?= v2.14.0
+GOLANGCI_LINT_VERSION ?= v2.16.0
 ACTIONLINT_VERSION ?= 1.7.12
-GORELEASER_VERSION ?= v2.18.2
-GH_AW_VERSION ?= v0.74.8
+GORELEASER_VERSION ?= v2.20.6
+GH_AW_VERSION ?= v1.2.2
 
 # Where install-tools puts binaries (must be on PATH).
 TOOLS_BIN ?= $(shell go env GOPATH)/bin
@@ -105,7 +105,12 @@ aw-compile: ## Recompile gh-aw agent workflows (agent-*.md -> .lock.yml) with th
 	  mkdir -p "$(TOOLS_BIN)"; install -m 0755 "$$tmp/$$os-$$arch" "$$bin"; \
 	fi; \
 	HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 NO_PROXY= \
-	  "$$bin" compile --no-check-update
+	  "$$bin" compile --no-check-update; \
+	unpinned="$$(grep -hoE '^ *(- )?uses: +[^ ]+' .github/workflows/agent-*.lock.yml | grep -vE '@[0-9a-f]{40}$$' | sort -u || true)"; \
+	if [ -n "$$unpinned" ]; then \
+	  echo "$$unpinned"; \
+	  echo "gh-aw $(GH_AW_VERSION) left actions unpinned — set each version and commit SHA in .github/aw/actions-lock.json and re-run (see .github/AGENT_TRIAGE.md)" >&2; exit 1; \
+	fi
 
 aw-check: aw-compile ## Fail if the gh-aw lock files are stale (CI runs this)
 	@changes="$$(git status --porcelain --untracked-files=all -- .github/workflows .github/aw)"; \

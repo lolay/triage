@@ -8,10 +8,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
-- Go toolchain pin (`.go-version`) bumped from 1.27.2 to 1.27.4, which fixes
-  GO-2026-6859 (a `net/http` crash in the standard library that `make vuln`
-  now reports). The `go.mod` floor stays at 1.26. `make doctor` now recommends
-  1.27.4.
+- Go toolchain pin (`.go-version`) bumped from 1.27.2 to 1.27.5, which includes
+  the 1.27.4 fix for GO-2026-6859 (a `net/http` crash in the standard library
+  that `make vuln` reports). The `go.mod` floor stays at 1.26. `make doctor` now
+  recommends 1.27.5.
+- Dependencies: `golang.org/x/term` v0.49.0, `testify` v1.12.1, `govulncheck`
+  v1.11.0. Contributor tools: golangci-lint v2.16.0, goreleaser v2.20.6.
+- Agent workflows are compiled with gh-aw v1.2.2 (was v0.74.8). Runs now have
+  AI-credit caps (1000 per run, 400 for threat detection, 5000 per day by
+  default, overridable with `GH_AW_DEFAULT_*` repository variables).
+- Renovate no longer opens PRs against the generated `agent-*.lock.yml` files
+  or test fixtures.
 
 ### Fixed
 - `specs/action.md` (§4, §6), `specs/milestones.md` and `specs/releasing.md`
