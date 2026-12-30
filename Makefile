@@ -18,7 +18,7 @@ SHELL := bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init install-tools aw-pin aw-compile aw-checkbuild lint format test vuln ci pre-commit doctor clean snapshot man tag publish-formula publish-scoop release \
+.PHONY: help init install-tools aw-pin aw-compile aw-check build lint format test vuln ci pre-commit doctor clean snapshot man tag publish-formula publish-scoop release \
         gh-runs-list gh-runs-watch gh-runs-status
 
 # Remote-mutating targets refuse to run without CONFIRM_* (CI sets inline).
@@ -88,7 +88,8 @@ install-tools: ## Install pinned golangci-lint + actionlint into TOOLS_BIN (no-o
 
 # The one gh-aw step that needs the network. aw-compile and aw-check don't depend
 # on it, so CI never rewrites a pin. ^{} is the commit behind an annotated tag; a
-# lightweight tag has only the plain ref.
+# lightweight tag has only the plain ref. Keep the jq program on one line: a
+# backslash-newline inside its quotes reaches jq on some bash versions.
 aw-pin: ## Pin the gh-aw setup action SHA for GH_AW_VERSION in actions-lock.json (needs network, jq)
 	@set -euo pipefail; \
 	command -v jq >/dev/null || { echo "jq not found — install it and re-run" >&2; exit 1; }; \
@@ -100,9 +101,7 @@ aw-pin: ## Pin the gh-aw setup action SHA for GH_AW_VERSION in actions-lock.json
 	fi; \
 	lock=.github/aw/actions-lock.json; \
 	json="$$(jq --arg repo github/gh-aw-actions/setup --arg version "$(GH_AW_VERSION)" --arg sha "$$sha" \
-	  '.entries |= (with_entries(select(.key | startswith($$repo + "@") | not)) \
-	    + {($$repo + "@" + $$version): {repo: $$repo, version: $$version, sha: $$sha}} \
-	    | to_entries | sort_by(.key) | from_entries)' "$$lock")"; \
+	  '.entries |= (with_entries(select(.key | startswith($$repo + "@") | not)) + {($$repo + "@" + $$version): {repo: $$repo, version: $$version, sha: $$sha}} | to_entries | sort_by(.key) | from_entries)' "$$lock")"; \
 	printf '%s\n' "$$json" > "$$lock"; \
 	echo "pinned github/gh-aw-actions/setup@$(GH_AW_VERSION) to $$sha in $$lock"
 
@@ -129,7 +128,7 @@ aw-compile: ## Recompile gh-aw agent workflows (agent-*.md -> .lock.yml) with th
 	unpinned="$$(grep -hoE '^ *(- )?uses: +[^ ]+' .github/workflows/agent-*.lock.yml | grep -vE '@[0-9a-f]{40}$$' | sort -u || true)"; \
 	if [ -n "$$unpinned" ]; then \
 	  echo "$$unpinned"; \
-	  echo "gh-aw $(GH_AW_VERSION) left actions unpinned — run 'make aw-pin', then 'make aw-compile' again (see .github/AGENT_TRIAGE.md)" >&2; exit 1; \
+	  echo "gh-aw $(GH_AW_VERSION) left actions unpinned — run 'make aw-pin', then 'make aw-compile' again; any action other than gh-aw-actions/setup needs its own entry in .github/aw/actions-lock.json (see .github/AGENT_TRIAGE.md)" >&2; exit 1; \
 	fi
 
 aw-check: aw-compile ## Fail if the gh-aw lock files are stale (CI runs this)
