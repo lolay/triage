@@ -17,6 +17,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Agent workflows are compiled with gh-aw v1.2.2 (was v0.74.8). Runs now have
   AI-credit caps (1000 per run, 400 for threat detection, 5000 per day by
   default, overridable with `GH_AW_DEFAULT_*` repository variables).
+- Renovate no longer opens PRs against the generated `agent-*.lock.yml` files
+  or test fixtures.
 
 ### Fixed
 - `specs/action.md` (§4, §6), `specs/milestones.md` and `specs/releasing.md`
