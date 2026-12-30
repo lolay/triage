@@ -105,7 +105,12 @@ aw-compile: ## Recompile gh-aw agent workflows (agent-*.md -> .lock.yml) with th
 	  mkdir -p "$(TOOLS_BIN)"; install -m 0755 "$$tmp/$$os-$$arch" "$$bin"; \
 	fi; \
 	HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 NO_PROXY= \
-	  "$$bin" compile --no-check-update
+	  "$$bin" compile --no-check-update; \
+	unpinned="$$(grep -hoE '^ *(- )?uses: +[^ ]+' .github/workflows/agent-*.lock.yml | grep -vE '@[0-9a-f]{40}$$' | sort -u || true)"; \
+	if [ -n "$$unpinned" ]; then \
+	  echo "$$unpinned"; \
+	  echo "gh-aw $(GH_AW_VERSION) left actions unpinned — set each version and commit SHA in .github/aw/actions-lock.json and re-run (see .github/AGENT_TRIAGE.md)" >&2; exit 1; \
+	fi
 
 aw-check: aw-compile ## Fail if the gh-aw lock files are stale (CI runs this)
 	@changes="$$(git status --porcelain --untracked-files=all -- .github/workflows .github/aw)"; \
