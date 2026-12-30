@@ -39,6 +39,12 @@ default:
         label: Xcode 26+
         matches: "Xcode (2[6-9]|[3-9][0-9])"
         hint: install Xcode 26+
+      - command: pmset -g
+        label: build host never sleeps (pmset sleep 0)
+        severity: warn
+        # (?m) makes ^ and $ match at each line, not just the whole output
+        matches: '(?m)^\s*sleep\s+0\b'
+        hint: sudo pmset -a sleep 0
 
 release:
   extends: [default]

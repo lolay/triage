@@ -113,6 +113,11 @@ release:
       hint: gcloud auth login
 ```
 
+`matches:` regexes are RE2 (Go `regexp`) against the whole env value or command
+output: `^` and `$` anchor to the whole text, so prefix `(?m)` to anchor per
+line, e.g. `matches: '(?m)^\s*sleep\s+0\b'` on `pmset -g`
+([details](./specs/config.md#matches-patterns)).
+
 See the full config reference in [`specs/config.md`](./specs/config.md) (and
 `man 5 triage` after install). JSON Schema:
 [`schema/triage.schema.json`](./schema/triage.schema.json). Worked examples:

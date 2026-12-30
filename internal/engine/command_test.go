@@ -163,6 +163,45 @@ func TestCommand_MatchesFail(t *testing.T) {
 	assert.Contains(t, results[0].Message, "upgrade Xcode", "hint should appear")
 }
 
+func TestCommand_MatchesAnchors(t *testing.T) {
+	const advice = "(use (?m) to anchor ^ and $ per line)"
+	const pmset = "System-wide power settings:\n displaysleep         0\n sleep                0\n"
+	const pmsetSleeps = "System-wide power settings:\n displaysleep         0\n sleep                10\n"
+
+	cases := []struct {
+		name       string
+		stdout     string
+		matches    string
+		wantPass   bool
+		wantAdvice bool
+	}{
+		{"caret anchors to whole output", pmset, `^\s*sleep\s+0\b`, false, true},
+		{"multiline flag anchors per line", pmset, `(?m)^\s*sleep\s+0\b`, true, false},
+		{"dollar does not skip trailing newline", "20\n", `^20$`, false, true},
+		{"no advice when the value is wrong", pmsetSleeps, `^\s*sleep\s+0\b`, false, false},
+		{"no advice when flag already set", pmsetSleeps, `(?m)^\s*sleep\s+0\b`, false, false},
+		{"no advice without anchors", pmset, `hibernatemode`, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runnerWithCmd(map[string]fakeCmd{"sh:cmd": {stdout: tc.stdout}})
+			results := r.Run(config.Profile{{
+				Type:    config.TypeCommand,
+				Value:   "cmd",
+				Label:   "anchors",
+				Matches: tc.matches,
+			}})
+			require.Len(t, results, 1)
+			assert.Equal(t, tc.wantPass, results[0].Pass, results[0].Message)
+			if tc.wantAdvice {
+				assert.Contains(t, results[0].Message, advice)
+			} else {
+				assert.NotContains(t, results[0].Message, advice)
+			}
+		})
+	}
+}
+
 func TestCommand_BadMatchesRegex(t *testing.T) {
 	r := runnerWithCmd(map[string]fakeCmd{"sh:cmd": {stdout: "output", exitCode: 0}})
 	results := r.Run(config.Profile{{

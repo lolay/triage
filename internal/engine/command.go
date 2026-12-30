@@ -220,6 +220,9 @@ func (r *Runner) checkCommand(ctx context.Context, c config.Check) (res Result) 
 		}
 		if !re.MatchString(stdout) {
 			msg := fmt.Sprintf("%s: output does not match %q", label, c.Matches)
+			if matchesPerLine(c.Matches, stdout) {
+				msg += " (use (?m) to anchor ^ and $ per line)"
+			}
 			if ex := oneLineExcerpt(stdout); ex != "" {
 				msg += ": " + ex
 			}
@@ -231,6 +234,14 @@ func (r *Runner) checkCommand(ctx context.Context, c config.Check) (res Result) 
 	}
 
 	return Result{Pass: true, Message: label}
+}
+
+// matchesPerLine reports whether pattern would match s if ^ and $ anchored at
+// each line. Callers use it after a failed match, so that the (?m) advice only
+// appears when following it would make the check pass.
+func matchesPerLine(pattern, s string) bool {
+	re, err := regexp.Compile("(?m)" + pattern)
+	return err == nil && re.MatchString(s)
 }
 
 // oneLineExcerpt returns the first non-empty line of s, trimmed to 80 chars.
